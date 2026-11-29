@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-11-28T23:37:11Z",
+ "checkedAt": "2026-11-29T00:37:12Z",
  "version": "1.13.8",
  "versionSince": "2026-11-23T15:37:11Z",
  "plugins": [
@@ -17,7 +17,7 @@
    "slug": "cargo-hold-alert",
    "name": "AFK Shipwrecks",
    "author": "Brettgod1355",
-   "version": "2.5",
+   "version": "2.5.1",
    "status": "ok",
    "reason": null,
    "since": "2026-11-01T11:50:46Z",
