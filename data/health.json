@@ -1,7 +1,7 @@
 {
- "checkedAt": "2026-11-30T13:35:29Z",
- "version": "1.13.8",
- "versionSince": "2026-11-23T15:37:11Z",
+ "checkedAt": "2026-12-01T10:07:10Z",
+ "version": "1.13.9",
+ "versionSince": "2026-12-01T10:07:10Z",
  "plugins": [
   {
    "slug": "advanced-map",
