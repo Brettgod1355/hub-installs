@@ -84,6 +84,12 @@ def make_root(owners="# who we are\n2hBuilds\n"):
     return root
 
 
+def track(root, *slugs):
+    with open(os.path.join(root, "plugins.txt"), "w", encoding="utf-8") as f:
+        for slug in slugs:
+            print(slug, file=f)
+
+
 def check(root, hub, now, env=None):
     """main() as the workflow runs it; returns (exit code, actions, GITHUB_OUTPUT text, stdout)."""
     out = os.path.join(root, "actions.json")
@@ -160,11 +166,12 @@ class OwnerTest(unittest.TestCase):
         check(root, Hub(body=manifest([entry()], [SLUG])), T0)
         self.assertEqual(state(root)["plugins"], [])
 
-    def test_plugins_txt_plays_no_part(self):
+    def test_plugins_txt_does_not_add_someone_elses_plugin(self):
         root = make_root()
-        with open(os.path.join(root, "plugins.txt"), "w", encoding="utf-8") as f:
-            f.write("theirs\n")
-        check(root, Hub(body=manifest([entry(), entry("theirs", "someone")], [SLUG])), T0)
+        track(root, "theirs")
+        hub = Hub(body=manifest([entry(), entry("theirs", "someone")], [SLUG]))
+        hub.repos["theirs"] = "someone"
+        check(root, hub, T0)
         self.assertEqual([p["slug"] for p in state(root)["plugins"]], [SLUG])
 
 
@@ -328,6 +335,38 @@ class ChangeTest(unittest.TestCase):
         self.assertTrue(text.endswith("}\n"))
         self.assertTrue(text.startswith('{\n "checkedAt"'))
         self.assertEqual([p["slug"] for p in state(root)["plugins"]], ["alpha", SLUG, "zeta"])
+
+    def test_a_tracked_plugin_stays_watched_when_its_author_name_changes(self):
+        root = make_root()
+        track(root, SLUG)
+        check(root, Hub(body=manifest([entry()], [SLUG])), T0)
+        _, _, output, _ = check(root, Hub(body=manifest([entry(author="New Name")], [SLUG])), at(1))
+        self.assertIn("changed=false", output)
+        self.assertEqual(plugin(root)["author"], "New Name")
+        # an alert mentions the owners.txt account, never the author name: that may be a stranger's login
+        check(root, Hub(body=manifest([entry(author="NewName")], [])), at(2))
+        _, actions, _, _ = check(root, Hub(body=manifest([entry(author="NewName")], [])), at(60))
+        self.assertEqual([a["action"] for a in actions], ["open"])
+        self.assertIn("@2hBuilds", actions[0]["body"])
+        self.assertNotIn("@NewName", actions[0]["body"])
+        # and leaving the manifest is still noticed
+        check(root, Hub(body=manifest([entry("other", "x")], ["other"])), at(61))
+        self.assertEqual(plugin(root)["status"], "missing")
+
+    def test_a_tracked_plugin_joins_under_another_author_name(self):
+        root = make_root()
+        track(root, SLUG)
+        check(root, Hub(body=manifest([entry(author="New Name")], [SLUG])), T0)
+        self.assertEqual(plugin(root)["status"], "ok")
+
+    def test_a_tracked_plugin_from_someone_elses_repository_is_only_charted(self):
+        root = make_root()
+        track(root, SLUG)
+        hub = Hub(body=manifest([entry(author="someone")], [SLUG]))
+        hub.repos[SLUG] = "someone"
+        _, _, _, printed = check(root, hub, T0)
+        self.assertEqual(state(root)["plugins"], [])
+        self.assertNotIn("names an owner", printed)
 
     def test_every_check_records_when_it_ran(self):
         root = make_root()

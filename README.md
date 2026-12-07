@@ -65,13 +65,17 @@ earlier days can still be looked up in `data/all/`.
 
 ## Availability alerts
 
-Every hour (`.github/workflows/health.yml`, at 37 minutes past) `check_health.py` reads the
+Every 30 minutes (`.github/workflows/health.yml`, at 7 and 37 past) `check_health.py` reads the
 Plugin Hub's own list of plugins for the current client version
 (`https://repo.runelite.net/plugins/manifest/<version>_full.js`) and checks that each
-plugin written by an author named in `owners.txt` still has a jar players can install.
-`plugins.txt` plays no part: it only picks the plugins charted on the page.
+plugin written by an author named in `owners.txt`, or listed in `plugins.txt`, still has a
+jar players can install.
 
-A new plugin is picked up by itself, as long as two things name an owner in `owners.txt`:
+A plugin in `plugins.txt` is watched whatever author name it shows, as long as its entry in
+runelite/plugin-hub points at a repository of an owner in `owners.txt`; anyone else's plugin
+there is only charted. `owners.txt` holds GitHub account names, because an alert mentions them.
+
+Any other new plugin is picked up by itself, as long as two things name an owner in `owners.txt`:
 the `author=` line of its `runelite-plugin.properties` (exactly that name, or that name
 among comma-separated co-authors), and the `repository=` line of its entry in
 runelite/plugin-hub (`https://github.com/<owner>/...`). The author line is free text

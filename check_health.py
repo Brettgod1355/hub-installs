@@ -4,9 +4,10 @@ Run: python check_health.py --actions-out actions.json
      python check_health.py --apply actions.json      (opens / closes GitHub issues with gh)
      python check_health.py --drill                   (opens, comments on and closes one test issue)
 
-The watched plugins are every Hub plugin whose author is named in owners.txt, plus any
-plugin a previous run watched that has since left the manifest. The author field is free
-text anyone can write, so a plugin joins only once its runelite/plugin-hub entry is seen
+The watched plugins are every Hub plugin whose author is named in owners.txt or whose slug is
+in plugins.txt (an author name can change), plus any plugin a previous run watched that has
+since left the manifest. The author field is free text anyone can write, and plugins.txt may
+chart someone else's plugin, so a plugin joins only once its runelite/plugin-hub entry is seen
 to point at a github.com/<owner>/ repository of an owner in owners.txt. State is kept in
 data/health.json and every status change is appended to data/health-log.csv.
 """
@@ -257,12 +258,12 @@ def status_of(entry, has_jar, waited, version):
     return "pending", "no jar published yet - checking again next run"
 
 
-def candidates(display, owners):
-    """Slugs of the display entries whose author names an owner."""
-    return [slug for slug, entry in display.items() if owner_of(entry.get("author"), owners)]
+def candidates(display, owners, tracked=()):
+    """Slugs of the display entries whose author names an owner, or that plugins.txt tracks."""
+    return [slug for slug, entry in display.items() if slug in tracked or owner_of(entry.get("author"), owners)]
 
 
-def evaluate(prev, display, jars, version, owners, now, confirmed):
+def evaluate(prev, display, jars, version, owners, now, confirmed, tracked=()):
     """Compare this manifest with the previous state; nothing here touches the disk.
 
     confirmed holds the slugs not watched before whose plugin-hub entry was seen this run to
@@ -272,16 +273,16 @@ def evaluate(prev, display, jars, version, owners, now, confirmed):
     before = {p["slug"]: p for p in (prev or {}).get("plugins", [])}
     warnings = []
     watched = {}
-    for slug in candidates(display, owners):
+    for slug in candidates(display, owners, tracked):
         if slug in before or slug in confirmed:
             watched[slug] = display[slug]
     for owner in owners:
         if owner_name(owner) and not any(owner_of(e.get("author"), [owner]) for e in display.values()):
             warnings.append("no plugin in the manifest has the author %r from owners.txt" % plain(owner, 40))
     # a plugin we watched that has left the manifest stays watched, so its going is noticed,
-    # as long as its recorded author is still one of ours
+    # as long as its recorded author is still one of ours or plugins.txt tracks it
     for slug, old in before.items():
-        if slug not in display and owner_of(old.get("author"), owners):
+        if slug not in display and (slug in tracked or owner_of(old.get("author"), owners)):
             watched[slug] = None
     plugins, rows, actions, parts = [], [], [], []
     prev_version = (prev or {}).get("version")
@@ -542,12 +543,12 @@ def append_log(path, rows):
         writer.writerows(rows)
 
 
-def confirm(display, owners, before, fetch_file):
-    """The slugs among the author matches not watched before whose plugin-hub entry names an
+def confirm(display, owners, before, fetch_file, tracked=()):
+    """The slugs among the candidates not watched before whose plugin-hub entry names an
     owner's github.com repository. A manifest's author field is free text anyone can write;
     the repository a plugin is built from is not."""
     confirmed = set()
-    for slug in candidates(display, owners):
+    for slug in candidates(display, owners, tracked):
         if slug in before:
             continue
         if not SLUG.fullmatch(slug):
@@ -560,7 +561,7 @@ def confirm(display, owners, before, fetch_file):
             continue
         if repo_owner and owner_of(repo_owner, owners):
             confirmed.add(slug)
-        else:
+        elif owner_of(display[slug].get("author"), owners):
             print("::warning::%s names an owner as its author, but its plugin-hub entry points at %s; not watched"
                   % (slug, "github.com/%s" % repo_owner if repo_owner else "no github.com repository"))
     return confirmed
@@ -576,6 +577,8 @@ def run(root=ROOT, fetch=None, fetch_manifest=None, now=None, fetch_file=None):
     fetch_file = fetch_file or fetch_bytes
     now = now or datetime.datetime.now(datetime.timezone.utc)
     owners = read_tracked(os.path.join(root, "owners.txt"))
+    plugins_path = os.path.join(root, "plugins.txt")
+    tracked = read_tracked(plugins_path) if os.path.exists(plugins_path) else []
     data_dir = os.path.join(root, "data")
     prev = load_state(os.path.join(data_dir, "health.json"))
     try:
@@ -591,7 +594,8 @@ def run(root=ROOT, fetch=None, fetch_manifest=None, now=None, fetch_file=None):
         return None
     display, jars = parse_manifest(body)
     before = {p["slug"] for p in (prev or {}).get("plugins", [])}
-    outcome = evaluate(prev, display, jars, version, owners, now, confirm(display, owners, before, fetch_file))
+    confirmed = confirm(display, owners, before, fetch_file, tracked)
+    outcome = evaluate(prev, display, jars, version, owners, now, confirmed, tracked)
     for warning in outcome.warnings:
         print("::warning::%s" % warning)
     append_log(os.path.join(data_dir, "health-log.csv"), outcome.rows)
