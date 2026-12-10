@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-12-10T18:05:40Z",
+ "checkedAt": "2026-12-10T23:07:11Z",
  "version": "1.13.10",
  "versionSince": "2026-12-09T16:37:13Z",
  "plugins": [
@@ -26,8 +26,8 @@
   {
    "slug": "sidebar-favorites",
    "name": "Sidebar Favorites",
-   "author": "Brettgod1355",
-   "version": "1.0.5",
+   "author": "BrettG",
+   "version": "1.0.6",
    "status": "ok",
    "reason": null,
    "since": "2026-11-01T11:50:46Z",
