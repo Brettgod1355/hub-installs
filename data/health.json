@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-12-14T19:08:32Z",
+ "checkedAt": "2026-12-14T21:07:12Z",
  "version": "1.13.10",
  "versionSince": "2026-12-09T16:37:13Z",
  "plugins": [
@@ -7,7 +7,7 @@
    "slug": "advanced-map",
    "name": "Advanced Map",
    "author": "BrettG",
-   "version": "1.5.1",
+   "version": "1.6",
    "status": "ok",
    "reason": null,
    "since": "2026-12-07T22:37:50Z",
