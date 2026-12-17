@@ -58,6 +58,8 @@
 	.chip:hover, .chip:focus-visible { background: var(--c); color: #171717; outline: none; }
 	.chip i { position: absolute; top: -7px; width: 1px; height: 6px; background: var(--c); }
 	.plugins .card { margin-bottom: 0; }
+	.own h2 { display: flex; align-items: center; gap: 8px; }
+	.own .chart { height: 240px; }
 	.plugins { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 	.plugins h2 { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 	.links { display: flex; gap: 4px; flex: none; margin: -4px -4px -4px auto; }
@@ -105,6 +107,7 @@
 		<div class="chart"><canvas id="chart" aria-label="Installs per day for each tracked plugin"></canvas></div>
 		<div class="strip" id="strip" hidden></div>
 	</section>
+	<div id="own-charts"></div>
 
 	<section class="plugins" id="plugins"></section>
 </main>
@@ -333,7 +336,8 @@ function pluginLinks(slug) {
 	return links;
 }
 
-let chart;
+// One entry per chart on the page, the main one first: {canvas, strip, slugs, chart, hovered}
+let targets = [];
 
 // {slug: the name the Hub shows}, from data/health.json; it only knows the watched plugins
 // that are on the Hub, so any other slug is shown as its words ("advanced-map" -> "Advanced Map")
@@ -346,49 +350,50 @@ let releases = [];       // from data/releases.csv; without it the chart has no 
 // lined up with their day on the x axis; the chart itself stays clean. Pointing at a chip (or
 // focusing it) draws one dashed line through the chart on that day. A chip that would overlap the
 // one before it in its lane drops to the lane's second line.
-let hoveredRelease = null;
-const releaseMarkers = {
-	id: "releaseMarkers",
-	afterDatasetsDraw(c) {
-		const m = hoveredRelease;
-		if (!m) return;
-		const { ctx, chartArea: area, scales: { x } } = c;
-		const px = x.getPixelForValue(m.index);
-		ctx.save();
-		ctx.strokeStyle = m.colour;
-		ctx.setLineDash([4, 3]);
-		ctx.lineWidth = 1.5;
-		ctx.beginPath();
-		ctx.moveTo(px, area.top);
-		ctx.lineTo(px, area.bottom);
-		ctx.stroke();
-		ctx.restore();
-	},
-	afterRender(c) {
-		const { chartArea: area, scales: { x } } = c;
-		const strip = document.getElementById("strip");
-		for (const lane of strip.querySelectorAll(".lane")) {
-			let end = [-Infinity, -Infinity];
-			for (const chip of lane.querySelectorAll(".chip")) {
-				const px = x.getPixelForValue(+chip.dataset.index);
-				const w = chip.offsetWidth;
-				const left = Math.min(Math.max(px - w / 2, area.left), area.right - w);
-				const line = left >= end[0] + 4 ? 0 : left >= end[1] + 4 ? 1 : 0;
-				end[line] = left + w;
-				chip.style.left = left + "px";
-				chip.style.top = line * 22 + "px";
-				chip.querySelector("i").style.left = (px - left) + "px";
+// A chart's own plugin: `target.hovered` is the chip the pointer is on, `target.strip` its strip.
+function releaseMarkers(target) {
+	return {
+		id: "releaseMarkers",
+		afterDatasetsDraw(c) {
+			const m = target.hovered;
+			if (!m) return;
+			const { ctx, chartArea: area, scales: { x } } = c;
+			const px = x.getPixelForValue(m.index);
+			ctx.save();
+			ctx.strokeStyle = m.colour;
+			ctx.setLineDash([4, 3]);
+			ctx.lineWidth = 1.5;
+			ctx.beginPath();
+			ctx.moveTo(px, area.top);
+			ctx.lineTo(px, area.bottom);
+			ctx.stroke();
+			ctx.restore();
+		},
+		afterRender(c) {
+			const { chartArea: area, scales: { x } } = c;
+			for (const lane of target.strip.querySelectorAll(".lane")) {
+				let end = [-Infinity, -Infinity];
+				for (const chip of lane.querySelectorAll(".chip")) {
+					const px = x.getPixelForValue(+chip.dataset.index);
+					const w = chip.offsetWidth;
+					const left = Math.min(Math.max(px - w / 2, area.left), area.right - w);
+					const line = left >= end[0] + 4 ? 0 : left >= end[1] + 4 ? 1 : 0;
+					end[line] = left + w;
+					chip.style.left = left + "px";
+					chip.style.top = line * 22 + "px";
+					chip.querySelector("i").style.left = (px - left) + "px";
+				}
+				lane.style.height = (end[1] === -Infinity ? 22 : 44) + "px";
 			}
-			lane.style.height = (end[1] === -Infinity ? 22 : 44) + "px";
 		}
-	}
-};
+	};
+}
 
-function renderStrip(markers, slugs) {
-	const strip = document.getElementById("strip");
+function renderStrip(target, markers) {
+	const strip = target.strip;
 	strip.replaceChildren();
 	strip.hidden = !markers.length;
-	for (const slug of slugs) {
+	for (const slug of target.slugs) {
 		const mine = markers.filter(m => m.slug === slug);
 		if (!mine.length) continue;
 		const lane = element("div", "lane");
@@ -402,7 +407,8 @@ function renderStrip(markers, slugs) {
 			chip.append(element("i"), document.createTextNode(m.version));
 			// the chart's own info box for that day, opened at once (a title attribute waits a second or so)
 			const show = on => {
-				hoveredRelease = on ? m : null;
+				const chart = target.chart;
+				target.hovered = on ? m : null;
 				const active = !on ? [] : chart.data.datasets
 					.map((d, datasetIndex) => ({ datasetIndex, index: m.index }))
 					.filter(a => chart.data.datasets[a.datasetIndex].data[m.index] !== null);
@@ -421,26 +427,70 @@ function renderStrip(markers, slugs) {
 	}
 }
 
-function renderChart(series, slugs, firstDate, lastDate, days) {
+// A plugin many times the size of the rest would press their lines flat against the bottom of a
+// shared axis, so it gets a chart of its own under the main one: from the largest down, for as
+// long as a plugin has at least OWN_CHART_RATIO times the installs of the next one. Nothing is
+// set by hand: a new line in plugins.txt lands in the right chart.
+const OWN_CHART_RATIO = 10;
+
+function chartGroups(series, slugs, lastDate) {
+	const count = slug => series[slug][lastDate] ?? 0;
+	const bySize = [...slugs].sort((a, b) => count(b) - count(a));
+	const own = new Set();
+	while (bySize.length > 1 && count(bySize[0]) >= OWN_CHART_RATIO * Math.max(count(bySize[1]), 1)) own.add(bySize.shift());
+	return { main: slugs.filter(s => !own.has(s)), own: slugs.filter(s => own.has(s)) };
+}
+
+// `slugs` is every plugin on the page, in the order of the cards: a plugin keeps its card's colour
+// in whichever chart it is drawn.
+function renderCharts(series, slugs, firstDate, lastDate, days) {
+	for (const target of targets) if (target.chart) target.chart.destroy();
+	const { main, own } = chartGroups(series, slugs, lastDate);
+	const holder = document.getElementById("own-charts");
+	holder.replaceChildren();
+	targets = [{ canvas: document.getElementById("chart"), strip: document.getElementById("strip"), slugs: main }];
+	for (const slug of own) {
+		const card = element("section", "card own");
+		const title = element("h2");
+		const mark = element("span", "swatch");
+		mark.style.background = swatch(slugs.indexOf(slug));
+		title.append(mark, element("span", "", nameOf(slug)));
+		const box = element("div", "chart");
+		const canvas = element("canvas");
+		canvas.setAttribute("aria-label", `Installs per day for ${nameOf(slug)}`);
+		box.append(canvas);
+		const strip = element("div", "strip");
+		strip.hidden = true;
+		card.append(title, box, strip);
+		holder.append(card);
+		targets.push({ canvas, strip, slugs: [slug] });
+	}
+	for (const target of targets) renderChart(target, series, slugs, firstDate, lastDate, days);
+}
+
+function renderChart(target, series, allSlugs, firstDate, lastDate, days) {
+	const slugs = target.slugs;
 	const start = days ? Math.max(toTime(firstDate), toTime(lastDate) - (days - 1) * DAY) : toTime(firstDate);
 	const labels = [];
 	for (let t = start; t <= toTime(lastDate); t += DAY) labels.push(toDate(t));
 	const dense = labels.length <= 60;
+	const colour = slug => COLOURS[allSlugs.indexOf(slug) % COLOURS.length];
 	const shown = releases.filter(r => slugs.includes(r.slug) && labels.includes(r.date));
 	const markers = shown.map(r => ({
 		index: labels.indexOf(r.date),
 		slug: r.slug,
 		date: r.date,
 		version: r.version,
-		colour: COLOURS[slugs.indexOf(r.slug) % COLOURS.length]
+		colour: colour(r.slug)
 	}));
-	renderStrip(markers, slugs);
-	const datasets = slugs.map((slug, i) => ({
+	target.hovered = null;
+	renderStrip(target, markers);
+	const datasets = slugs.map(slug => ({
 		label: nameOf(slug),
 		data: labels.map(d => series[slug][d] ?? null),
-		borderColor: COLOURS[i % COLOURS.length],
-		backgroundColor: COLOURS[i % COLOURS.length],
-		borderDash: i >= COLOURS.length ? [6, 4] : [],
+		borderColor: colour(slug),
+		backgroundColor: colour(slug),
+		borderDash: allSlugs.indexOf(slug) >= COLOURS.length ? [6, 4] : [],
 		borderWidth: 2,
 		pointRadius: labels.length === 1 ? 5 : dense ? 3 : 0,
 		pointHoverRadius: 5,
@@ -449,11 +499,10 @@ function renderChart(series, slugs, firstDate, lastDate, days) {
 		spanGaps: false,
 		tension: 0
 	}));
-	if (chart) chart.destroy();
-	chart = new Chart(document.getElementById("chart"), {
+	target.chart = new Chart(target.canvas, {
 		type: "line",
 		data: { labels, datasets },
-		plugins: [releaseMarkers],
+		plugins: [releaseMarkers(target)],
 		options: {
 			maintainAspectRatio: false,
 			animation: false,
@@ -483,7 +532,7 @@ function renderChart(series, slugs, firstDate, lastDate, days) {
 async function load() {
 	const note = document.getElementById("note");
 	try {
-		const [csvText, latest, hourlyText, health, releasesText] = await Promise.all([
+		const [csvText, latest, hourlyText, health, releasesText, trackedText] = await Promise.all([
 			fetch("data/installs.csv", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("data/installs.csv: " + r.status); return r.text(); }),
 			fetch("data/latest.json", { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("data/latest.json: " + r.status); return r.json(); }),
 			// optional: without it the "Live change, 24 hours" rows stay blank
@@ -491,7 +540,9 @@ async function load() {
 			// optional: without it the cards and chart fall back to names made from the slugs
 			fetch("data/health.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null),
 			// optional: without it the chart has no release markers
-			fetch("data/releases.csv", { cache: "no-cache" }).then(r => r.ok ? r.text() : "").catch(() => "")
+			fetch("data/releases.csv", { cache: "no-cache" }).then(r => r.ok ? r.text() : "").catch(() => ""),
+			// optional: without it the plugins come in the order of their first day in installs.csv
+			fetch("plugins.txt", { cache: "no-cache" }).then(r => r.ok ? r.text() : "").catch(() => "")
 		]);
 		releases = parseReleases(releasesText);
 		for (const p of Array.isArray(health?.plugins) ? health.plugins : []) {
@@ -507,6 +558,11 @@ async function load() {
 		// Every run writes a row for each slug in plugins.txt, so the slugs with a row on
 		// the last day are the ones tracked now; a removed plugin drops off the page.
 		const slugs = Object.keys(series).filter(s => lastDate in series[s]);
+		// The order of plugins.txt, as fetch_installs.py reads it, is the order of the cards and so of
+		// the colours: a plugin added later with a longer history keeps the colours of the others as they were.
+		const listed = trackedText.split(/\r?\n/).map(line => line.split("#")[0].trim()).filter(Boolean);
+		const place = slug => listed.includes(slug) ? listed.indexOf(slug) : listed.length;
+		slugs.sort((a, b) => place(a) - place(b));
 		recorded = {
 			series, hourly: parseHourly(hourlyText), slugs, lastDate, latest,
 			note: `Latest data: ${latest.date} (UTC), RuneLite ${latest.version}, `
@@ -517,7 +573,7 @@ async function load() {
 		const buttons = document.querySelectorAll("#ranges button");
 		const show = days => {
 			buttons.forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.days === days)));
-			renderChart(series, slugs, firstDate, lastDate, days);
+			renderCharts(series, slugs, firstDate, lastDate, days);
 		};
 		buttons.forEach(b => b.addEventListener("click", () => show(+b.dataset.days)));
 		// "all" while the history is short, the last year once it is longer than that

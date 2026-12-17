@@ -60,8 +60,12 @@ hourly job runs at least once in the afternoon.
 ## Adding a plugin
 
 Add its slug - the last part of its `runelite.net/plugin-hub/show/<slug>` address - on a
-new line of `plugins.txt`. That is the only step. Its history starts on the next run;
-earlier days can still be looked up in `data/all/`.
+new line of `plugins.txt`. That is the only step. On the next daily run its chart starts
+with every earlier day `data/all/` holds for it, and it joins the page.
+
+The page follows the order of `plugins.txt`, so the plugins already there keep their colours.
+A plugin with at least ten times the installs of the next largest gets a chart of its own under
+the main one, so the smaller ones are not pressed flat against the bottom of a shared axis.
 
 ## Availability alerts
 
@@ -72,8 +76,10 @@ plugin written by an author named in `owners.txt`, or listed in `plugins.txt`, s
 jar players can install.
 
 A plugin in `plugins.txt` is watched whatever author name it shows, as long as its entry in
-runelite/plugin-hub points at a repository of an owner in `owners.txt`; anyone else's plugin
-there is only charted. `owners.txt` holds GitHub account names, because an alert mentions them.
+runelite/plugin-hub points at a repository of an owner in `owners.txt`, or lists an owner on
+its `authors=` line (a plugin kept in someone else's repository that an owner maintains);
+anyone else's plugin there is only charted. `owners.txt` holds GitHub account names, because an
+alert mentions them, and it mentions nobody else.
 
 Any other new plugin is picked up by itself, as long as two things name an owner in `owners.txt`:
 the `author=` line of its `runelite-plugin.properties` (exactly that name, or that name

@@ -124,6 +124,72 @@ class SeriesTest(unittest.TestCase):
                 self.assertEqual(f.read(), "plugin,installs\nbig,900\na,3\nc,3\n")
 
 
+class HistoryTest(unittest.TestCase):
+    """A plugin added to plugins.txt later starts with the days data/all already holds for it."""
+
+    def test_a_newly_tracked_plugin_gets_its_past_days(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_plugins(root, "a")
+            fetch_installs.run(root, fake_fetch({"a": 1, "big": 900}), "2026-09-26")
+            fetch_installs.run(root, fake_fetch({"a": 2, "big": 950}), "2026-09-27")
+            write_plugins(root, "a", "big")
+            fetch_installs.run(root, fake_fetch({"a": 3, "big": 990}), "2026-09-28")
+            self.assertEqual(read_series(root), [
+                ["date", "plugin", "installs"],
+                ["2026-09-26", "a", "1"],
+                ["2026-09-26", "big", "900"],
+                ["2026-09-27", "a", "2"],
+                ["2026-09-27", "big", "950"],
+                ["2026-09-28", "a", "3"],
+                ["2026-09-28", "big", "990"],
+            ])
+
+    def test_it_is_filled_once_and_a_rerun_adds_nothing(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_plugins(root, "a")
+            fetch_installs.run(root, fake_fetch({"a": 1, "big": 900}), "2026-09-26")
+            write_plugins(root, "a", "big")
+            fetch_installs.run(root, fake_fetch({"a": 3, "big": 990}), "2026-09-27")
+            first = read_series(root)
+            fetch_installs.run(root, fake_fetch({"a": 3, "big": 990}), "2026-09-27")
+            fetch_installs.run(root, fake_fetch({"a": 4, "big": 991}), "2026-09-28")
+            self.assertEqual(read_series(root)[:len(first)], first)
+            self.assertEqual(sum(1 for row in read_series(root) if row[1] == "big"), 3)
+
+    def test_a_plugin_already_charted_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_plugins(root, "a", "b")
+            fetch_installs.run(root, fake_fetch({"a": 1, "b": 5}), "2026-09-26")
+            write_plugins(root, "a")              # b is taken off for a day, its file still holds it
+            fetch_installs.run(root, fake_fetch({"a": 2, "b": 6}), "2026-09-27")
+            write_plugins(root, "a", "b")
+            fetch_installs.run(root, fake_fetch({"a": 3, "b": 7}), "2026-09-28")
+            self.assertEqual([row for row in read_series(root) if row[1] == "b"],
+                             [["2026-09-26", "b", "5"], ["2026-09-28", "b", "7"]])
+
+    def test_a_plugin_new_to_the_hub_has_nothing_to_fill(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_plugins(root, "a")
+            fetch_installs.run(root, fake_fetch({"a": 1}), "2026-09-26")
+            write_plugins(root, "a", "fresh")
+            fetch_installs.run(root, fake_fetch({"a": 2, "fresh": 4}), "2026-09-27")
+            self.assertEqual([row for row in read_series(root) if row[1] == "fresh"], [["2026-09-27", "fresh", "4"]])
+
+    def test_a_broken_or_stray_day_file_is_skipped(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_plugins(root, "a")
+            fetch_installs.run(root, fake_fetch({"a": 1, "big": 900}), "2026-09-26")
+            folder = os.path.join(root, "data", "all")
+            for name, text in (("2026-09-25.csv", "nonsense\n"), ("notes.txt", "plugin,installs\nbig,1\n"),
+                               ("2026-09-24.csv", "plugin,installs\nbig,not a number\nbig\n")):
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            write_plugins(root, "a", "big")
+            fetch_installs.run(root, fake_fetch({"a": 2, "big": 950}), "2026-09-27")
+            self.assertEqual([row for row in read_series(root) if row[1] == "big"],
+                             [["2026-09-26", "big", "900"], ["2026-09-27", "big", "950"]])
+
+
 class LatestTest(unittest.TestCase):
     def test_latest_json_holds_date_version_and_every_count(self):
         with tempfile.TemporaryDirectory() as root:

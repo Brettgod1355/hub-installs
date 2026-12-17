@@ -47,6 +47,8 @@ class Hub:
         self.seen = []
         # slug -> the GitHub account its runelite/plugin-hub entry names (default ours), or an exception
         self.repos = {}
+        # slug -> the text of its entry's authors= line (default: no such line)
+        self.authors = {}
 
     def fetch(self, url):
         self.seen.append(url)
@@ -64,7 +66,9 @@ class Hub:
         owner = self.repos.get(slug, "2hBuilds")
         if isinstance(owner, Exception):
             raise owner
-        return ("repository=https://github.com/%s/%s.git\ncommit=%s\n" % (owner, slug, "a" * 40)).encode("utf-8")
+        authors = "authors=%s\n" % self.authors[slug] if slug in self.authors else ""
+        return ("repository=https://github.com/%s/%s.git\ncommit=%s\n%s"
+                % (owner, slug, "a" * 40, authors)).encode("utf-8")
 
 
 _roots = []
@@ -367,6 +371,50 @@ class ChangeTest(unittest.TestCase):
         _, _, _, printed = check(root, hub, T0)
         self.assertEqual(state(root)["plugins"], [])
         self.assertNotIn("names an owner", printed)
+
+    def test_a_tracked_plugin_in_someone_elses_repository_is_watched_when_it_lists_an_owner(self):
+        root = make_root()
+        track(root, SLUG)
+        hub = Hub(body=manifest([entry(author="someone")], [SLUG]))
+        hub.repos[SLUG] = "someone"
+        hub.authors[SLUG] = "someone, 2hbuilds"   # any case, spaces allowed
+        _, _, _, printed = check(root, hub, T0)
+        self.assertEqual(plugin(root)["status"], "ok")
+        self.assertIn("lists an owner in authors=", printed)
+        # when it breaks, the alert mentions the owner and never the repository's owner
+        gone = Hub(body=manifest([entry(author="someone")], []))
+        gone.repos[SLUG], gone.authors[SLUG] = "someone", "someone,2hBuilds"
+        check(root, gone, at(2))
+        _, actions, _, _ = check(root, gone, at(60))
+        self.assertEqual([a["action"] for a in actions], ["open"])
+        self.assertIn("@2hBuilds", actions[0]["body"])
+        self.assertNotIn("@someone", actions[0]["body"])
+
+    def test_an_authors_line_counts_only_for_a_plugin_plugins_txt_tracks(self):
+        # a stranger can write an owner's name on the authors= line of their own plugin
+        root = make_root()
+        hub = Hub(body=manifest([entry(author="2hBuilds")], [SLUG]))
+        hub.repos[SLUG] = "someone"
+        hub.authors[SLUG] = "someone,2hBuilds"
+        _, _, _, printed = check(root, hub, T0)
+        self.assertEqual(state(root)["plugins"], [])
+        self.assertIn("names an owner as its author", printed)
+
+    def test_a_tracked_plugin_whose_authors_line_names_only_others_is_only_charted(self):
+        root = make_root()
+        track(root, SLUG)
+        hub = Hub(body=manifest([entry(author="someone")], [SLUG]))
+        hub.repos[SLUG] = "someone"
+        hub.authors[SLUG] = "someone,another-person,2hBuildsX"
+        check(root, hub, T0)
+        self.assertEqual(state(root)["plugins"], [])
+
+    def test_the_authors_line_is_read_strictly(self):
+        self.assertEqual(check_health.listed_authors(b"repository=x\nauthors=mcgeer, Brettgod1355\n"),
+                         ["mcgeer", "Brettgod1355"])
+        self.assertEqual(check_health.listed_authors("authors=a,,@b,c d,e\n"), ["a", "e"])
+        self.assertEqual(check_health.listed_authors("author=a\nrepository=x\n"), [])
+        self.assertEqual(check_health.listed_authors(None), [])
 
     def test_every_check_records_when_it_ran(self):
         root = make_root()

@@ -8,8 +8,10 @@ The watched plugins are every Hub plugin whose author is named in owners.txt or 
 in plugins.txt (an author name can change), plus any plugin a previous run watched that has
 since left the manifest. The author field is free text anyone can write, and plugins.txt may
 chart someone else's plugin, so a plugin joins only once its runelite/plugin-hub entry is seen
-to point at a github.com/<owner>/ repository of an owner in owners.txt. State is kept in
-data/health.json and every status change is appended to data/health-log.csv.
+to point at a github.com/<owner>/ repository of an owner in owners.txt, or, for a slug in
+plugins.txt only, to list an owner in its authors= line (a plugin kept in someone else's
+repository that an owner maintains). State is kept in data/health.json and every status change
+is appended to data/health-log.csv.
 """
 import argparse
 import csv
@@ -114,6 +116,17 @@ def repository_owner(body):
             match = REPOSITORY.fullmatch(value.strip())
             return match.group(1) if match else None
     return None
+
+
+def listed_authors(body):
+    """The accounts on the authors= line of a plugin-hub plugins/<slug> file: who besides the
+    repository's owner may submit its updates. Empty when there is no such line."""
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body or "")
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "authors":
+            return [name.strip() for name in value.split(",") if GITHUB_LOGIN.fullmatch(name.strip())]
+    return []
 
 
 # --- text from the manifest is written by strangers --------------------------------------
@@ -546,7 +559,11 @@ def append_log(path, rows):
 def confirm(display, owners, before, fetch_file, tracked=()):
     """The slugs among the candidates not watched before whose plugin-hub entry names an
     owner's github.com repository. A manifest's author field is free text anyone can write;
-    the repository a plugin is built from is not."""
+    the repository a plugin is built from is not.
+
+    A slug in plugins.txt also joins when that entry lists an owner in authors=. Anyone can
+    write an owner's name on that line of their own plugin, so it counts only for a plugin
+    the owner chose to track."""
     confirmed = set()
     for slug in candidates(display, owners, tracked):
         if slug in before:
@@ -555,12 +572,17 @@ def confirm(display, owners, before, fetch_file, tracked=()):
             print("note: skipping watched plugin with an invalid slug %r" % plain(slug, 80))
             continue
         try:
-            repo_owner = repository_owner(fetch_file(PLUGIN_FILE_URL.format(slug=slug)))
+            body = fetch_file(PLUGIN_FILE_URL.format(slug=slug))
         except FetchError as e:
             print("::warning::%s not watched yet, its plugin-hub entry could not be read: %s" % (slug, plain(e, 200)))
             continue
+        repo_owner = repository_owner(body)
         if repo_owner and owner_of(repo_owner, owners):
             confirmed.add(slug)
+        elif slug in tracked and owner_of(",".join(listed_authors(body)), owners):
+            confirmed.add(slug)
+            print("note: %s is watched: plugins.txt tracks it and its plugin-hub entry lists an owner in authors="
+                  % slug)
         elif owner_of(display[slug].get("author"), owners):
             print("::warning::%s names an owner as its author, but its plugin-hub entry points at %s; not watched"
                   % (slug, "github.com/%s" % repo_owner if repo_owner else "no github.com repository"))

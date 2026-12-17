@@ -4,3 +4,4 @@
 cargo-hold-alert
 sidebar-favorites
 advanced-map
+wasted-bank-space

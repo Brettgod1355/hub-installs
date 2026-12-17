@@ -127,8 +127,38 @@ def write_badges(data_dir, tracked, counts):
     write_text(os.path.join(data_dir, "badges.json"), json.dumps(body, indent=1) + "\n")
 
 
+def past_days(data_dir, slugs, before):
+    """Rows for installs.csv from the day files in data/all older than `before`, for these slugs only.
+
+    Every day's file holds every Hub plugin, so a plugin added to plugins.txt later already has a history here.
+    A file that cannot be read is skipped: a gap in an old chart is better than a day that is not recorded.
+    """
+    rows = []
+    folder = os.path.join(data_dir, "all")
+    if not slugs or not os.path.isdir(folder):
+        return rows
+    wanted = set(slugs)
+    for name in sorted(os.listdir(folder)):
+        day, ext = os.path.splitext(name)
+        if ext != ".csv" or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) or day >= before:
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8", newline="") as f:
+                reader = csv.reader(f)
+                if next(reader, None) != ["plugin", "installs"]:
+                    continue
+                rows += [[day, row[0], row[1]] for row in reader
+                         if len(row) == 2 and row[0] in wanted and row[1].isdigit()]
+        except (OSError, csv.Error, UnicodeDecodeError) as e:
+            print("note: %s not used to fill in a new plugin's history: %s" % (name, e))
+    return rows
+
+
 def update_series(data_dir, date, tracked, counts):
-    """Replace today's rows in installs.csv; every other day's rows are kept as they are."""
+    """Replace today's rows in installs.csv; every other day's rows are kept as they are.
+
+    A tracked plugin with no row yet (just added to plugins.txt) first gets its past days from data/all.
+    """
     path = os.path.join(data_dir, "installs.csv")
     rows = []
     if os.path.exists(path):
@@ -138,6 +168,11 @@ def update_series(data_dir, date, tracked, counts):
             if header != ["date", "plugin", "installs"]:
                 raise FetchError("%s has an unexpected header %r" % (path, header))
             rows = [row for row in reader if row and row[0] != date]
+    known = {row[1] for row in rows if len(row) > 1}
+    filled = past_days(data_dir, [slug for slug in tracked if slug not in known], date)
+    for slug in sorted({row[1] for row in filled}):
+        print("  %s: history filled in from %d earlier days" % (slug, sum(1 for row in filled if row[1] == slug)))
+    rows += filled
     for slug in tracked:
         n = counts.get(slug)
         rows.append([date, slug, "" if n is None else str(n)])
