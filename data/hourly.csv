@@ -1,7 +1,4 @@
 time,plugin,installs
-2026-12-17T09:37:18Z,advanced-map,795
-2026-12-17T09:37:18Z,cargo-hold-alert,4559
-2026-12-17T09:37:18Z,sidebar-favorites,397
 2026-12-17T10:07:29Z,advanced-map,796
 2026-12-17T10:07:29Z,cargo-hold-alert,4563
 2026-12-17T10:07:29Z,sidebar-favorites,397
@@ -359,3 +356,7 @@ time,plugin,installs
 2026-12-19T09:07:15Z,cargo-hold-alert,4668
 2026-12-19T09:07:15Z,sidebar-favorites,402
 2026-12-19T09:07:15Z,wasted-bank-space,99563
+2026-12-19T10:07:14Z,advanced-map,843
+2026-12-19T10:07:14Z,cargo-hold-alert,4681
+2026-12-19T10:07:14Z,sidebar-favorites,402
+2026-12-19T10:07:14Z,wasted-bank-space,99821
