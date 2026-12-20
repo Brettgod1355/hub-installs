@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-12-19T09:10:12Z",
+ "checkedAt": "2026-12-20T02:37:15Z",
  "version": "1.13.10",
  "versionSince": "2026-12-09T16:37:13Z",
  "plugins": [
@@ -36,8 +36,8 @@
   {
    "slug": "wasted-bank-space",
    "name": "Wasted Bank Space",
-   "author": "Evilrail,swirle13,JonStudders,Bebop79,BrettG",
-   "version": "1ebe5ed4",
+   "author": "Evilrail,BrettG",
+   "version": "1.1.1",
    "status": "ok",
    "reason": null,
    "since": "2026-12-17T17:37:12Z",
