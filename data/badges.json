@@ -1,8 +1,9 @@
 {
  "counts": {
-  "advanced-map": 991,
-  "cargo-hold-alert": 4798,
+  "advanced-map": 992,
+  "cargo-hold-alert": 4802,
+  "gotr-autopilot": 51574,
   "sidebar-favorites": 348,
-  "wasted-bank-space": 99974
+  "wasted-bank-space": 100169
  }
 }
