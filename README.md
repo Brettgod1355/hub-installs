@@ -15,7 +15,7 @@ it charts (`plugins.txt`), the owner it watches (`owners.txt`), the data, which 
 daily snapshots of the whole Hub (`data/all/`), Hub names on the page, the release strip
 (`record_releases.py`, `data/releases.csv`) and a favicon.
 
-The chart and each card's "Change, 1 / 7 / 30 days" rows are the daily recording described
+The charts and each card's "Change, 1 / 7 / 30 days" rows are the daily recording described
 below, so they run up to the last daily reading (03:15 UTC); hovering a row says which. The
 cards' Installs number and Hub rank are read live from RuneLite by the visitor's browser,
 after the page has drawn: two requests, to `static.runelite.net` and `api.runelite.net`,
@@ -64,8 +64,8 @@ new line of `plugins.txt`. That is the only step. On the next daily run its char
 with every earlier day `data/all/` holds for it, and it joins the page.
 
 The page follows the order of `plugins.txt`, so the plugins already there keep their colours.
-A plugin with at least ten times the installs of the next largest gets a chart of its own under
-the main one, so the smaller ones are not pressed flat against the bottom of a shared axis.
+Every plugin has a box with its numbers; a click on it opens the plugin's own chart, on its own
+scale, and the Total box opens the plugins added together.
 
 ## Availability alerts
 

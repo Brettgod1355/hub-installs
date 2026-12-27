@@ -45,7 +45,7 @@
 		cursor: pointer;
 	}
 	.ranges button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-	.chart { position: relative; height: 320px; }
+	.chart { position: relative; height: 300px; }
 	.strip { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
 	.lane { position: relative; height: 22px; }
 	.lane + .lane { margin-top: 2px; }
@@ -58,9 +58,20 @@
 	.chip:hover, .chip:focus-visible { background: var(--c); color: #171717; outline: none; }
 	.chip i { position: absolute; top: -7px; width: 1px; height: 6px; background: var(--c); }
 	.plugins .card { margin-bottom: 0; }
-	.own h2 { display: flex; align-items: center; gap: 8px; }
-	.own .chart { height: 240px; }
-	.plugins { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+	.hint { margin: 0 0 12px; font-size: 14px; }
+	/* dense: a card opened to the full width leaves no hole, the closed ones after it move up */
+	.plugins { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-auto-flow: dense; gap: 16px; }
+	.plugins .card { display: flex; flex-direction: column; border: 1px solid transparent; cursor: pointer; }
+	.plugins .card:hover { border-color: var(--line); }
+	.plugins .card.open { grid-column: 1 / -1; border-color: var(--line); }
+	.open .body { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
+	.plot { cursor: default; min-width: 0; }
+	.toggle {
+		font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; border-radius: 4px;
+		align-self: flex-start; margin: auto 0 -4px -6px; padding: 10px 6px 4px; cursor: pointer;
+	}
+	.card:hover .toggle, .toggle:focus-visible { color: var(--accent); }
+	@media (max-width: 720px) { .open .body { grid-template-columns: minmax(0, 1fr); } }
 	.plugins h2 { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 	.links { display: flex; gap: 4px; flex: none; margin: -4px -4px -4px auto; }
 	.links a { display: flex; padding: 4px; border-radius: 4px; color: var(--muted); }
@@ -96,19 +107,7 @@
 	<p class="note" id="note">Loading...</p>
 	<div class="health" id="health" hidden></div>
 
-	<section class="card">
-		<div class="ranges" id="ranges" role="group" aria-label="Time range">
-			<button type="button" data-days="7">7d</button>
-			<button type="button" data-days="30">30d</button>
-			<button type="button" data-days="90">90d</button>
-			<button type="button" data-days="365">1y</button>
-			<button type="button" data-days="0">all</button>
-		</div>
-		<div class="chart"><canvas id="chart" aria-label="Installs per day for each tracked plugin"></canvas></div>
-		<div class="strip" id="strip" hidden></div>
-	</section>
-	<div id="own-charts"></div>
-
+	<p class="hint" id="hint" hidden>Click a box to open its chart, and click it again to close it. You can open several at once.</p>
 	<section class="plugins" id="plugins"></section>
 </main>
 
@@ -267,6 +266,7 @@ function totalCard(series, slugs, lastDate, current, days) {
 				${lastDayRow(day)}
 			${changeRows(lastDate, n => changeCell(totalChange(series, slugs, lastDate, n)))}
 		</table>`;
+	makeOpenable(card, TOTAL, "Total");
 	return card;
 }
 
@@ -278,6 +278,11 @@ function renderCards(series, hourly, slugs, lastDate, latest, current) {
 	const marker = liveMarker(current, true);
 	const days = slugs.map(slug => lastDay(hourly[slug], current, slug));
 	const holder = document.getElementById("plugins");
+	// the cards are made anew at every live read: the open ones open again, and the focus stays
+	const focused = holder.contains(document.activeElement) && document.activeElement.matches(".toggle")
+		? document.activeElement.closest(".card").dataset.key : null;
+	for (const target of targets.values()) target.chart.destroy();
+	targets.clear();
 	holder.innerHTML = "";
 	if (slugs.length > 1) holder.appendChild(totalCard(series, slugs, lastDate, current, days));
 	slugs.forEach((slug, i) => {
@@ -298,8 +303,108 @@ function renderCards(series, hourly, slugs, lastDate, latest, current) {
 			</table>`;
 		card.querySelector("h2 span:last-child").textContent = nameOf(slug);
 		card.querySelector("h2").append(pluginLinks(slug));
+		makeOpenable(card, slug, nameOf(slug));
 		holder.appendChild(card);
 	});
+	// a chart needs its card on the page to know its size
+	for (const card of holder.children) {
+		if (openCards.has(card.dataset.key)) showChart(card);
+		if (card.dataset.key === focused) card.querySelector(".toggle").focus({ preventScroll: true });
+	}
+	document.getElementById("hint").hidden = false;
+}
+
+const TOTAL = "";              // the Total card's key; every other card's is its slug
+const openCards = new Set();   // the keys of the cards whose chart is showing
+const RANGES = [[7, "7d"], [30, "30d"], [90, "90d"], [365, "1y"], [0, "all"]];
+let rangeDays = 0;             // one range for every open chart; 0 is all
+
+// Puts the card's table in a body that can hold a chart beside it, and lets a click anywhere on the
+// card open or close that chart. The button does the same for the keyboard and says what a click does.
+function makeOpenable(card, key, name) {
+	card.dataset.key = key;
+	const body = element("div", "body");
+	body.append(card.querySelector("table"));
+	const toggle = element("button", "toggle", "Show chart ▾");
+	toggle.type = "button";
+	toggle.setAttribute("aria-expanded", "false");
+	toggle.setAttribute("aria-label", `Show the ${name} chart`);
+	card.append(body, toggle);
+	card.addEventListener("click", e => {
+		// not a link, the chart itself, or the end of selecting a number to copy
+		if (e.target.closest("a, .plot") || (!e.target.closest(".toggle") && String(getSelection()))) return;
+		if (openCards.delete(key)) hideChart(card);
+		else {
+			openCards.add(key);
+			showChart(card);
+			card.scrollIntoView({ block: "nearest" });
+		}
+	});
+}
+
+function setToggle(card, open) {
+	card.classList.toggle("open", open);
+	const toggle = card.querySelector(".toggle");
+	toggle.textContent = open ? "Hide chart ▴" : "Show chart ▾";
+	toggle.setAttribute("aria-expanded", String(open));
+	toggle.setAttribute("aria-label", toggle.getAttribute("aria-label").replace(/^\w+/, open ? "Hide" : "Show"));
+}
+
+function hideChart(card) {
+	targets.get(card.dataset.key).chart.destroy();
+	targets.delete(card.dataset.key);
+	card.querySelector(".plot").remove();
+	setToggle(card, false);
+}
+
+function showChart(card) {
+	const key = card.dataset.key;
+	const { series, slugs } = recorded;
+	const i = slugs.indexOf(key);
+	const name = key === TOTAL ? "All plugins together" : nameOf(key);
+	setToggle(card, true);
+	const plot = element("div", "plot");
+	const ranges = element("div", "ranges");
+	ranges.setAttribute("role", "group");
+	ranges.setAttribute("aria-label", "Time range");
+	for (const [days, text] of RANGES) {
+		const button = element("button", "", text);
+		button.type = "button";
+		button.dataset.days = days;
+		button.addEventListener("click", () => {
+			rangeDays = days;
+			for (const target of targets.values()) renderChart(target);
+		});
+		ranges.append(button);
+	}
+	const box = element("div", "chart");
+	const canvas = element("canvas");
+	canvas.setAttribute("aria-label", `Installs per day for ${name}`);
+	box.append(canvas);
+	const strip = element("div", "strip");
+	strip.hidden = true;
+	plot.append(ranges, box, strip);
+	card.querySelector(".body").append(plot);
+	const target = {
+		canvas, strip, ranges, name,
+		slug: key === TOTAL ? null : key,
+		byDate: key === TOTAL ? totalSeries(series, slugs) : series[key],
+		colour: key === TOTAL ? "#ffffff" : COLOURS[i % COLOURS.length],
+		dashed: i >= COLOURS.length
+	};
+	targets.set(key, target);
+	renderChart(target);
+}
+
+// {date: the plugins added up}. As on the Total card, a plugin with nothing yet counts as 0; a day
+// a plugin was missing from the feed takes its count of the day before, so the line has no false dip.
+function totalSeries(series, slugs) {
+	const days = [...new Set(slugs.flatMap(s => Object.keys(series[s])))].sort();
+	const last = {};
+	return Object.fromEntries(days.map(day => {
+		for (const s of slugs) last[s] = series[s][day] ?? last[s];
+		return [day, sum(slugs.map(s => last[s]))];
+	}));
 }
 
 // {slug: its GitHub repository}, from the plugin's runelite/plugin-hub entry, so a new line in
@@ -336,8 +441,9 @@ function pluginLinks(slug) {
 	return links;
 }
 
-// One entry per chart on the page, the main one first: {canvas, strip, slugs, chart, hovered}
-let targets = [];
+// One entry per open chart, by its card's key:
+// {canvas, strip, ranges, name, slug, byDate, colour, dashed, chart, hovered}
+const targets = new Map();
 
 // {slug: the name the Hub shows}, from data/health.json; it only knows the watched plugins
 // that are on the Hub, so any other slug is shown as its words ("advanced-map" -> "Advanced Map")
@@ -346,7 +452,7 @@ const nameOf = slug => hubNames[slug] || slug.split("-").map(w => w.charAt(0).to
 
 let releases = [];       // from data/releases.csv; without it the chart has no release markers
 
-// The releases sit in a strip under the chart, one lane per plugin, as chips in the plugin's colour
+// The plugin's releases sit in a strip under its chart, as chips in the plugin's colour
 // lined up with their day on the x axis; the chart itself stays clean. Pointing at a chip (or
 // focusing it) draws one dashed line through the chart on that day. A chip that would overlap the
 // one before it in its lane drops to the lane's second line.
@@ -393,104 +499,59 @@ function renderStrip(target, markers) {
 	const strip = target.strip;
 	strip.replaceChildren();
 	strip.hidden = !markers.length;
-	for (const slug of target.slugs) {
-		const mine = markers.filter(m => m.slug === slug);
-		if (!mine.length) continue;
-		const lane = element("div", "lane");
-		lane.setAttribute("aria-label", `${nameOf(slug)} releases`);
-		for (const m of mine) {
-			const chip = element("button", "chip");
-			chip.type = "button";
-			chip.dataset.index = m.index;
-			chip.style.setProperty("--c", m.colour);
-			chip.setAttribute("aria-label", `${nameOf(slug)} ${m.version}, released ${m.date}`);
-			chip.append(element("i"), document.createTextNode(m.version));
-			// the chart's own info box for that day, opened at once (a title attribute waits a second or so)
-			const show = on => {
-				const chart = target.chart;
-				target.hovered = on ? m : null;
-				const active = !on ? [] : chart.data.datasets
-					.map((d, datasetIndex) => ({ datasetIndex, index: m.index }))
-					.filter(a => chart.data.datasets[a.datasetIndex].data[m.index] !== null);
-				const at = { x: chart.scales.x.getPixelForValue(m.index), y: chart.chartArea.top };
-				chart.setActiveElements(active);
-				chart.tooltip.setActiveElements(active, at);
-				chart.update("none");
-			};
-			chip.addEventListener("mouseenter", () => show(true));
-			chip.addEventListener("mouseleave", () => show(false));
-			chip.addEventListener("focus", () => show(true));
-			chip.addEventListener("blur", () => show(false));
-			lane.append(chip);
-		}
-		strip.append(lane);
+	if (!markers.length) return;
+	const lane = element("div", "lane");
+	lane.setAttribute("aria-label", `${target.name} releases`);
+	for (const m of markers) {
+		const chip = element("button", "chip");
+		chip.type = "button";
+		chip.dataset.index = m.index;
+		chip.style.setProperty("--c", m.colour);
+		chip.setAttribute("aria-label", `${target.name} ${m.version}, released ${m.date}`);
+		chip.append(element("i"), document.createTextNode(m.version));
+		// the chart's own info box for that day, opened at once (a title attribute waits a second or so)
+		const show = on => {
+			const chart = target.chart;
+			target.hovered = on ? m : null;
+			const active = on && chart.data.datasets[0].data[m.index] !== null ? [{ datasetIndex: 0, index: m.index }] : [];
+			const at = { x: chart.scales.x.getPixelForValue(m.index), y: chart.chartArea.top };
+			chart.setActiveElements(active);
+			chart.tooltip.setActiveElements(active, at);
+			chart.update("none");
+		};
+		chip.addEventListener("mouseenter", () => show(true));
+		chip.addEventListener("mouseleave", () => show(false));
+		chip.addEventListener("focus", () => show(true));
+		chip.addEventListener("blur", () => show(false));
+		lane.append(chip);
 	}
+	strip.append(lane);
 }
 
-// A plugin many times the size of the rest would press their lines flat against the bottom of a
-// shared axis, so it gets a chart of its own under the main one: from the largest down, for as
-// long as a plugin has at least OWN_CHART_RATIO times the installs of the next one. Nothing is
-// set by hand: a new line in plugins.txt lands in the right chart.
-const OWN_CHART_RATIO = 10;
-
-function chartGroups(series, slugs, lastDate) {
-	const count = slug => series[slug][lastDate] ?? 0;
-	const bySize = [...slugs].sort((a, b) => count(b) - count(a));
-	const own = new Set();
-	while (bySize.length > 1 && count(bySize[0]) >= OWN_CHART_RATIO * Math.max(count(bySize[1]), 1)) own.add(bySize.shift());
-	return { main: slugs.filter(s => !own.has(s)), own: slugs.filter(s => own.has(s)) };
-}
-
-// `slugs` is every plugin on the page, in the order of the cards: a plugin keeps its card's colour
-// in whichever chart it is drawn.
-function renderCharts(series, slugs, firstDate, lastDate, days) {
-	for (const target of targets) if (target.chart) target.chart.destroy();
-	const { main, own } = chartGroups(series, slugs, lastDate);
-	const holder = document.getElementById("own-charts");
-	holder.replaceChildren();
-	targets = [{ canvas: document.getElementById("chart"), strip: document.getElementById("strip"), slugs: main }];
-	for (const slug of own) {
-		const card = element("section", "card own");
-		const title = element("h2");
-		const mark = element("span", "swatch");
-		mark.style.background = swatch(slugs.indexOf(slug));
-		title.append(mark, element("span", "", nameOf(slug)));
-		const box = element("div", "chart");
-		const canvas = element("canvas");
-		canvas.setAttribute("aria-label", `Installs per day for ${nameOf(slug)}`);
-		box.append(canvas);
-		const strip = element("div", "strip");
-		strip.hidden = true;
-		card.append(title, box, strip);
-		holder.append(card);
-		targets.push({ canvas, strip, slugs: [slug] });
-	}
-	for (const target of targets) renderChart(target, series, slugs, firstDate, lastDate, days);
-}
-
-function renderChart(target, series, allSlugs, firstDate, lastDate, days) {
-	const slugs = target.slugs;
+function renderChart(target) {
+	if (target.chart) target.chart.destroy();
+	const { firstDate, lastDate } = recorded;
+	const days = rangeDays;
+	for (const b of target.ranges.children) b.setAttribute("aria-pressed", String(+b.dataset.days === days));
 	const start = days ? Math.max(toTime(firstDate), toTime(lastDate) - (days - 1) * DAY) : toTime(firstDate);
 	const labels = [];
 	for (let t = start; t <= toTime(lastDate); t += DAY) labels.push(toDate(t));
 	const dense = labels.length <= 60;
-	const colour = slug => COLOURS[allSlugs.indexOf(slug) % COLOURS.length];
-	const shown = releases.filter(r => slugs.includes(r.slug) && labels.includes(r.date));
+	const shown = releases.filter(r => r.slug === target.slug && labels.includes(r.date));
 	const markers = shown.map(r => ({
 		index: labels.indexOf(r.date),
-		slug: r.slug,
 		date: r.date,
 		version: r.version,
-		colour: colour(r.slug)
+		colour: target.colour
 	}));
 	target.hovered = null;
 	renderStrip(target, markers);
-	const datasets = slugs.map(slug => ({
-		label: nameOf(slug),
-		data: labels.map(d => series[slug][d] ?? null),
-		borderColor: colour(slug),
-		backgroundColor: colour(slug),
-		borderDash: allSlugs.indexOf(slug) >= COLOURS.length ? [6, 4] : [],
+	const datasets = [{
+		label: target.name,
+		data: labels.map(d => target.byDate[d] ?? null),
+		borderColor: target.colour,
+		backgroundColor: target.colour,
+		borderDash: target.dashed ? [6, 4] : [],
 		borderWidth: 2,
 		pointRadius: labels.length === 1 ? 5 : dense ? 3 : 0,
 		pointHoverRadius: 5,
@@ -498,7 +559,7 @@ function renderChart(target, series, allSlugs, firstDate, lastDate, days) {
 		pointBorderWidth: 2,
 		spanGaps: false,
 		tension: 0
-	}));
+	}];
 	target.chart = new Chart(target.canvas, {
 		type: "line",
 		data: { labels, datasets },
@@ -508,12 +569,12 @@ function renderChart(target, series, allSlugs, firstDate, lastDate, days) {
 			animation: false,
 			interaction: { mode: "index", intersect: false },
 			plugins: {
-				legend: { display: slugs.length > 1, labels: { color: "#ffffff", boxHeight: 2 } },
+				legend: { display: false },
 				tooltip: {
 					callbacks: {
 						label: c => ` ${c.dataset.label}: ${c.raw === null ? "no data" : fmt(c.raw)}`,
 						footer: items => shown.filter(r => r.date === labels[items[0].dataIndex])
-							.map(r => `${nameOf(r.slug)} ${r.version} released`)
+							.map(r => `${target.name} ${r.version} released`)
 					}
 				}
 			},
@@ -564,20 +625,14 @@ async function load() {
 		const place = slug => listed.includes(slug) ? listed.indexOf(slug) : listed.length;
 		slugs.sort((a, b) => place(a) - place(b));
 		recorded = {
-			series, hourly: parseHourly(hourlyText), slugs, lastDate, latest,
+			series, hourly: parseHourly(hourlyText), slugs, firstDate, lastDate, latest,
 			note: `Latest data: ${latest.date} (UTC), RuneLite ${latest.version}, `
 				+ `${fmt(Object.keys(latest.counts).length)} plugins on the Hub. `
 				+ `History from ${firstDate}.`
 		};
-		draw();
-		const buttons = document.querySelectorAll("#ranges button");
-		const show = days => {
-			buttons.forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.days === days)));
-			renderCharts(series, slugs, firstDate, lastDate, days);
-		};
-		buttons.forEach(b => b.addEventListener("click", () => show(+b.dataset.days)));
 		// "all" while the history is short, the last year once it is longer than that
-		show(toTime(lastDate) - toTime(firstDate) < 365 * DAY ? 0 : 365);
+		rangeDays = toTime(lastDate) - toTime(firstDate) < 365 * DAY ? 0 : 365;
+		draw();
 		// only once the recorded page is drawn, and not awaited: a RuneLite that never
 		// answers leaves the page exactly as it is
 		readLive();
@@ -589,7 +644,7 @@ async function load() {
 
 // Live numbers: after the recorded page is drawn, this browser reads the same two URLs
 // fetch_installs.py reads, and the cards' Installs and Hub rank show what they say now.
-// The chart and the Change rows stay the daily recording: those readings are taken at
+// The charts and the Change rows stay the daily recording: those readings are taken at
 // the same hour each day, and the counts wobble through the day. "Live change, 24 hours" sets
 // the live count against data/hourly.csv.
 const BOOTSTRAP_URL = "https://static.runelite.net/bootstrap.json";
@@ -598,7 +653,7 @@ const LIVE_KEEP_MS = 2 * 60 * 60 * 1000; // no good read for this long: back to 
 const LIVE_TIMEOUT_MS = 30 * 1000;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/;
 
-let recorded = null;     // {series, hourly, slugs, lastDate, latest, note} from data/
+let recorded = null;     // {series, hourly, slugs, firstDate, lastDate, latest, note} from data/
 let live = null;         // the last good live read: {counts: Map, at, version, fromBootstrap}
 let liveFailed = false;  // the read after it failed
 let lastTry = 0, reading = false, readTimer = 0, expireTimer = 0;
