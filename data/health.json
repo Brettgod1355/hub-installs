@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-12-30T10:41:51Z",
+ "checkedAt": "2026-12-31T01:53:39Z",
  "version": "1.13.10",
  "versionSince": "2026-12-09T16:37:13Z",
  "plugins": [
@@ -21,6 +21,16 @@
    "status": "ok",
    "reason": null,
    "since": "2026-11-01T11:50:46Z",
+   "warning": null
+  },
+  {
+   "slug": "gotr-autopilot",
+   "name": "GOTR Autopilot",
+   "author": "FabulousOtter",
+   "version": "1.0.4",
+   "status": "ok",
+   "reason": null,
+   "since": "2026-12-31T01:53:39Z",
    "warning": null
   },
   {
