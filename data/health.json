@@ -1,5 +1,5 @@
 {
- "checkedAt": "2027-01-01T10:59:49Z",
+ "checkedAt": "2027-01-01T16:37:13Z",
  "version": "1.13.10",
  "versionSince": "2026-12-09T16:37:13Z",
  "plugins": [
@@ -27,7 +27,7 @@
    "slug": "gotr-autopilot",
    "name": "GOTR Autopilot",
    "author": "BrettG",
-   "version": "1.1",
+   "version": "1.2",
    "status": "ok",
    "reason": null,
    "since": "2026-12-31T01:53:39Z",
